@@ -626,37 +626,43 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const SPH = new THREE.SphereGeometry(1, 9, 7);
 
-  /* ---------------- soldier ---------------- */
+  /* ---------------- soldier (rounded cartoon toy) ---------------- */
+  const CAP = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
+
   function soldierGeo(pal) {
     const P = [];
-    const box = (w, h, d, x, y, z, col) => P.push({ geo: BOX, m: M(x, y, z, 0, 0, 0, w, h, d), c: col });
-    const sph = (r, x, y, z, col, sy) => P.push({ geo: SPH, m: M(x, y, z, 0, 0, 0, r, sy || r, r), c: col });
+    const sph = (r, x, y, z, col, sx, sy, sz) => P.push({ geo: SPH, m: M(x, y, z, 0, 0, 0, sx || r, sy || r, sz || r), c: col });
+    const cap = (r, len, x, y, z, col, rx, rz) => P.push({ geo: CAP(r, len), m: M(x, y, z, rx || 0, 0, rz || 0, 1, 1, 1), c: col });
 
-    // legs
-    box(0.115, 0.30, 0.13, -0.075, 0.15, 0, pal.pants);
-    box(0.115, 0.30, 0.13, 0.075, 0.15, 0, pal.pants);
-    // boots
-    box(0.13, 0.07, 0.19, -0.075, 0.035, 0.02, pal.boot);
-    box(0.13, 0.07, 0.19, 0.075, 0.035, 0.02, pal.boot);
-    // torso
-    box(0.31, 0.31, 0.21, 0, 0.46, 0, pal.shirt);
-    // belt
-    box(0.33, 0.05, 0.23, 0, 0.31, 0, pal.pants);
+    // legs (rounded capsules) + boots
+    cap(0.058, 0.20, -0.082, 0.17, 0, pal.pants);
+    cap(0.058, 0.20, 0.082, 0.17, 0, pal.pants);
+    sph(0.072, -0.082, 0.045, 0.022, pal.boot, 0.075, 0.05, 0.105);
+    sph(0.072, 0.082, 0.045, 0.022, pal.boot, 0.075, 0.05, 0.105);
+    // hips
+    sph(0.15, 0, 0.33, 0, pal.pants, 0.155, 0.10, 0.125);
+    // torso: rounded barrel
+    sph(0.17, 0, 0.50, 0, pal.shirt, 0.175, 0.175, 0.135);
+    // shoulders
+    sph(0.085, -0.175, 0.585, 0, pal.shirt);
+    sph(0.085, 0.175, 0.585, 0, pal.shirt);
     // arms
-    box(0.095, 0.27, 0.10, -0.205, 0.45, 0.01, pal.shirt);
-    box(0.095, 0.27, 0.10, 0.205, 0.45, 0.01, pal.shirt);
+    cap(0.052, 0.16, -0.195, 0.46, 0.01, pal.shirt, 0, 0.10);
+    cap(0.052, 0.16, 0.195, 0.46, 0.01, pal.shirt, 0, -0.10);
     // hands
-    sph(0.06, -0.205, 0.315, 0.02, pal.skin);
-    sph(0.06, 0.205, 0.315, 0.02, pal.skin);
-    // head
+    sph(0.058, -0.205, 0.335, 0.02, pal.skin);
+    sph(0.058, 0.205, 0.335, 0.02, pal.skin);
+    // head + face
     sph(0.125, 0, 0.735, 0, pal.skin);
-    // helmet dome
-    P.push({ geo: new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), m: M(0, 0.745, 0, 0, 0, 0, 0.152, 0.152, 0.152), c: pal.helmet });
-    // helmet brim
-    box(0.32, 0.045, 0.09, 0, 0.735, 0.11, pal.helmet);
+    sph(0.022, -0.048, 0.745, 0.108, '#2b2b33');
+    sph(0.022, 0.048, 0.745, 0.108, '#2b2b33');
+    // helmet dome + brim + crest
+    P.push({ geo: new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), m: M(0, 0.745, 0, 0, 0, 0, 0.152, 0.16, 0.152), c: pal.helmet });
+    P.push({ geo: new THREE.CylinderGeometry(1, 1, 1, 12), m: M(0, 0.735, 0.005, 0, 0, 0, 0.163, 0.028, 0.163), c: pal.helmet });
+    P.push({ geo: BOX, m: M(0, 0.80, 0.10, 0, 0, 0, 0.13, 0.05, 0.06), c: pal.helmet });
     // rifle
-    box(0.055, 0.055, 0.36, 0.15, 0.47, 0.20, pal.gun);
-    box(0.045, 0.10, 0.07, 0.15, 0.40, 0.14, pal.gun);
+    P.push({ geo: BOX, m: M(0.145, 0.475, 0.20, 0, 0, 0, 0.05, 0.05, 0.34), c: pal.gun });
+    P.push({ geo: BOX, m: M(0.145, 0.40, 0.13, 0, 0, 0, 0.045, 0.10, 0.07), c: pal.gun });
     return mergeParts(P);
   }
 
@@ -1090,26 +1096,26 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     const box = (w, h, d, x, y, z, col) => P.push({ geo: BOX, m: M(x, y, z, 0, 0, 0, w, h, d), c: col });
     const sph = (r, x, y, z, col, sy) => P.push({ geo: SPH, m: M(x, y, z, 0, 0, 0, r, sy || r, r), c: col });
 
-    // legs + boots
-    box(0.28, 0.9, 0.32, -0.24, 0.45, 0, dark);
-    box(0.28, 0.9, 0.32, 0.24, 0.45, 0, dark);
+    // legs + boots (rounded)
+    P.push({ geo: CAP(0.13, 0.62), m: M(-0.24, 0.48, 0, 0, 0, 0), c: dark });
+    P.push({ geo: CAP(0.13, 0.62), m: M(0.24, 0.48, 0, 0, 0, 0), c: dark });
     box(0.32, 0.16, 0.44, -0.24, 0.08, 0.04, '#141010');
     box(0.32, 0.16, 0.44, 0.24, 0.08, 0.04, '#141010');
     // hips + belt
-    box(0.72, 0.26, 0.42, 0, 1.0, 0, '#3a2626');
+    sph(0.36, 0, 1.0, 0, '#3a2626', 0.36, 0.17, 0.23);
     box(0.76, 0.14, 0.44, 0, 1.14, 0, '#d4a017');
-    // torso: wide chest tapering to waist
-    box(0.8, 0.6, 0.46, 0, 1.5, 0, skin);
-    box(0.92, 0.28, 0.5, 0, 1.78, 0, skin);
+    // torso: rounded chest
+    sph(0.42, 0, 1.5, 0, skin, 0.42, 0.34, 0.26);
+    sph(0.46, 0, 1.76, 0, skin, 0.46, 0.17, 0.25);
     // pecs
     sph(0.19, -0.2, 1.66, 0.24, skin, 0.14);
     sph(0.19, 0.2, 1.66, 0.24, skin, 0.14);
     // shoulders
     sph(0.26, -0.55, 1.85, 0, skin, 0.24);
     sph(0.26, 0.55, 1.85, 0, skin, 0.24);
-    // arms hanging, slightly out
-    box(0.26, 0.75, 0.28, -0.6, 1.35, 0.02, skin);
-    box(0.26, 0.75, 0.28, 0.6, 1.35, 0.02, skin);
+    // arms hanging, slightly out (rounded)
+    P.push({ geo: CAP(0.13, 0.52), m: M(-0.6, 1.38, 0.02, 0, 0, 0.10), c: skin });
+    P.push({ geo: CAP(0.13, 0.52), m: M(0.6, 1.38, 0.02, 0, 0, -0.10), c: skin });
     sph(0.17, -0.62, 0.93, 0.05, skin);
     sph(0.17, 0.62, 0.93, 0.05, skin);
     // neck + head
