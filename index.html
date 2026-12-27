@@ -667,12 +667,12 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
   }
 
   const PAL_PLAYER = {
-    pants: '#1b3f8f', boot: '#141d33', shirt: '#f4f7fb',
-    skin: '#f0c39a', helmet: '#2f7fe0', gun: '#2c2b34'
+    pants: '#2456c9', boot: '#1a2440', shirt: '#ffffff',
+    skin: '#f6cfa6', helmet: '#3b93f5', gun: '#33323c'
   };
   const PAL_ENEMY = {
-    pants: '#6e1414', boot: '#2a0d0d', shirt: '#c8322a',
-    skin: '#c98d5e', helmet: '#8f1c14', gun: '#2c2b34'
+    pants: '#8f1a1a', boot: '#33100f', shirt: '#e2453a',
+    skin: '#d79a68', helmet: '#b52a1e', gun: '#33323c'
   };
 
   /* ---------------- crowd ---------------- */
@@ -680,7 +680,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     this.cap = cap;
     this.n = 0;
     this.opts = opts || {};
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 26, specular: 0x6a6a6a });
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
@@ -699,6 +699,16 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       this.cur[i] = 0;
     }
     this.dummy = new THREE.Object3D();
+    if (E.shadowTex && !opts.noShadow) {
+      const sg = new THREE.PlaneGeometry(1, 1);
+      sg.rotateX(-Math.PI / 2);
+      this.shadow = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({
+        map: E.shadowTex, transparent: true, depthWrite: false, opacity: 0.55
+      }), cap);
+      this.shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.shadow.frustumCulled = false;
+      scene.add(this.shadow);
+    }
     this.layout(0);
   }
   Crowd.prototype.layout = function (count) {
@@ -755,9 +765,21 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       d.scale.set(s, s, s);
       d.updateMatrix();
       this.mesh.setMatrixAt(i, d.matrix);
+      if (this.shadow) {
+        d.position.set(cx + this.ox[i], 0.035, cz + this.oz[i]);
+        d.rotation.set(0, 0, 0);
+        const ss = 0.42 * (opts.scale || 1);
+        d.scale.set(ss, 1, ss);
+        d.updateMatrix();
+        this.shadow.setMatrixAt(i, d.matrix);
+      }
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.shadow) {
+      this.shadow.count = n;
+      this.shadow.instanceMatrix.needsUpdate = true;
+    }
   };
 
   /* ---------------- gate textures ---------------- */
@@ -882,8 +904,11 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     E.objects.length = 0;
     E.gates.length = 0;
     E.saws.length = 0;
-    if (E.playerCrowd) { E.scene.remove(E.playerCrowd.mesh); E.playerCrowd.mesh.geometry.dispose(); E.playerCrowd.mesh.material.dispose(); }
-    if (E.enemyCrowd) { E.scene.remove(E.enemyCrowd.mesh); E.enemyCrowd.mesh.geometry.dispose(); E.enemyCrowd.mesh.material.dispose(); }
+    for (const c of [E.playerCrowd, E.enemyCrowd]) {
+      if (!c) continue;
+      E.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose();
+      if (c.shadow) { E.scene.remove(c.shadow); c.shadow.geometry.dispose(); c.shadow.material.dispose(); }
+    }
     E.playerCrowd = null; E.enemyCrowd = null; E.boss = null;
     if (E.proj) { E.scene.remove(E.proj.mesh); E.proj = null; }
     if (E.parts) { E.scene.remove(E.parts.mesh); E.parts = null; }
@@ -1354,13 +1379,14 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     buildSaws(lvl);
     buildBoss(lvl);
 
+    E.shadowTex = shadowTexture();
     E.playerCrowd = new Crowd(E.scene, soldierGeo(PAL_PLAYER), CFG.CROWD_CAP, { maxRadius: Math.min(5.0, lvl.width * 0.42) });
     E.enemyCrowd = new Crowd(E.scene, soldierGeo(PAL_ENEMY), CFG.CROWD_CAP, { enemy: true, enemyStyle: lvl.enemyStyle, maxRadius: Math.min(5.4, lvl.width * 0.44) });
 
     initProjectiles();
     initParticles();
 
-    const shTex = shadowTexture();
+    const shTex = E.shadowTex;
     const mkShadow = () => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
         new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.75 }));
