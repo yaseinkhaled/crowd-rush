@@ -142,6 +142,14 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
   border:2px solid rgba(255,205,90,.65);color:#ffe9a8;font-weight:900;font-size:15px;
   box-shadow:0 5px 14px rgba(0,0,0,.4)}
 
+.combo-badge{position:absolute;right:14px;top:calc(env(safe-area-inset-top,0px) + 108px);
+  padding:6px 12px;border-radius:12px;background:linear-gradient(180deg,#ff9f1a,#e06a00);
+  color:#fff;font-weight:900;font-size:17px;border:2px solid rgba(255,225,150,.75);
+  box-shadow:0 4px 14px rgba(255,140,0,.45);text-shadow:0 2px 0 rgba(0,0,0,.3)}
+.combo-badge.pop{animation:pop .2s ease}
+.shield-badge{position:absolute;right:14px;top:calc(env(safe-area-inset-top,0px) + 150px);
+  width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:20px;
+  background:rgba(20,90,150,.85);border:2px solid rgba(120,220,255,.8);box-shadow:0 0 16px rgba(90,200,255,.6)}
 .hint{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 34px);text-align:center;
   font-size:13.5px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8);opacity:0;transition:opacity .4s ease}
 .hint.on{opacity:.92}
@@ -237,6 +245,8 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
 
     <div id="crowdBadge" class="crowd-badge"><span id="crowdNum">5</span></div>
     <div id="weaponBadge" class="weapon-badge hidden"><span class="ico"><svg class="svgico" viewBox="0 0 24 24"><path d="M3 9h13l2-2h3v4h-3l-1 2h-3l-1 6h-3l1-6H6l-1 3H2z" fill="#ffe066"/></svg></span><b id="weaponMul">x1</b></div>
+    <div id="comboBadge" class="combo-badge hidden">×<span id="comboNum">2</span></div>
+    <div id="shieldBadge" class="shield-badge hidden">🛡</div>
     <div id="hint" class="hint">اسحب يمين وشمال عشان تختار البوابة</div>
     <div id="toast" class="toast"></div>
   </div>
@@ -327,7 +337,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       id: 'lava', label: 'الحمم',
       skyTop: '#3a1220', skyBot: '#7c2a24', fog: '#5d1f1e',
       ground: 'lava', water: '#e2451a', water2: '#8c1d09',
-      deck: '#40323a', deck2: '#2e2429', rail: '#4d3d44', railTop: '#6b545c',
+      deck: '#6a5560', deck2: '#4a3b43', rail: '#7d6470', railTop: '#9b7f8c',
       accent: '#ff6a2b', sun: '#ffb070', light: 0.9, ambient: 0.5
     },
     night: {
@@ -417,6 +427,8 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     const tier = Math.min(5, Math.floor((n - 1) / 6));
     const P = pools(tier);
 
+    const FACTIONS = ['brutes', 'archers', 'knights', 'swarm'];
+    const faction = FACTIONS[(n - 1) % FACTIONS.length];
     const themeId = THEME_ORDER[(n - 1) % THEME_ORDER.length];
     const theme = THEMES[themeId];
 
@@ -487,19 +499,36 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
 
     // best possible crowd (picks the strongest option each row, weapon ignored)
     let best = CFG.START_CROWD;
+    const bestAt = [];
     for (const row of rows) {
       let b = 0;
       for (const gt of row.gates) b = Math.max(b, gateValue(best, gt.g));
       best = Math.max(b, best);
+      bestAt.push(best);
     }
 
     // balance: enemy strength relative to the best possible run
-    const ratio = 0.40 + 0.45 * ((n - 1) / (CFG.TOTAL - 1));
+    const ratio = 0.52 + 0.43 * ((n - 1) / (CFG.TOTAL - 1));
     const total = Math.max(14, Math.round(best * ratio));
     const army = Math.max(9, Math.round(total * 0.74));
     const bossHp = Math.max(6, total - army);
 
+    // enemy squads standing on the track between gate rows
+    const squads = [];
+    const squadCount = Math.min(6, 1 + Math.floor(n / 4));
+    for (let i = 0; i < squadCount; i++) {
+      const z = startZ - (i + 0.55) * rowGap;
+      squads.push({ z: z, count: 0, kind: i % 3 });
+    }
+
     const length = Math.abs(rows[rows.length - 1].z) + 34;
+
+    // each squad sits just after a gate row; size it against the crowd a good run has by then
+    const hardness = 0.30 + 0.12 * ((n - 1) / (CFG.TOTAL - 1));
+    for (let i = 0; i < squads.length; i++) {
+      const ref = bestAt[Math.min(bestAt.length - 1, i)] || CFG.START_CROWD * 3;
+      squads[i].count = Math.max(6, Math.round(ref * hardness));
+    }
 
     return {
       n: n,
@@ -512,6 +541,13 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       curvePhase: curvePhase,
       rows: rows,
       saws: saws,
+      squads: squads,
+      faction: faction,
+      spikes: (n >= 3 && n % 2 === 1),
+      barrels: (n >= 7 && n % 3 === 0),
+      pickups: n >= 2,
+      dash: n >= 4,
+      miniBoss: n >= 8,
       rowGap: rowGap,
       startZ: startZ,
       length: length,
@@ -520,7 +556,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       bossHp: bossHp,
       totalPower: total,
       best: best,
-      speed: CFG.RUN_SPEED + Math.min(2.2, n * 0.07),
+      speed: CFG.RUN_SPEED + 0.6 + Math.min(3.0, n * 0.09),
       bossName: BOSS_NAMES[(n - 1) % BOSS_NAMES.length],
       bossScale: 2.1 + Math.min(0.9, n * 0.03),
       enemyStyle: ['blob', 'grid', 'wedge'][n % 3]
@@ -629,7 +665,12 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
   /* ---------------- soldier (rounded cartoon toy) ---------------- */
   const CAP = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
 
-  function soldierGeo(pal) {
+  function soldierGeo(pal, style) {
+    style = style || {};
+    const bulk = style.bulk || 1;
+    const hat = style.hat || 'helmet';
+    const weapon = style.weapon || 'rifle';
+    const shield = !!style.shield;
     const P = [];
     const sph = (r, x, y, z, col, sx, sy, sz) => P.push({ geo: SPH, m: M(x, y, z, 0, 0, 0, sx || r, sy || r, sz || r), c: col });
     const cap = (r, len, x, y, z, col, rx, rz) => P.push({ geo: CAP(r, len), m: M(x, y, z, rx || 0, 0, rz || 0, 1, 1, 1), c: col });
@@ -642,7 +683,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     // hips
     sph(0.15, 0, 0.33, 0, pal.pants, 0.155, 0.10, 0.125);
     // torso: rounded barrel
-    sph(0.17, 0, 0.50, 0, pal.shirt, 0.175, 0.175, 0.135);
+    sph(0.17, 0, 0.50, 0, pal.shirt, 0.175 * bulk, 0.175, 0.135 * bulk);
     // shoulders
     sph(0.085, -0.175, 0.585, 0, pal.shirt);
     sph(0.085, 0.175, 0.585, 0, pal.shirt);
@@ -656,15 +697,64 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     sph(0.125, 0, 0.735, 0, pal.skin);
     sph(0.022, -0.048, 0.745, 0.108, '#2b2b33');
     sph(0.022, 0.048, 0.745, 0.108, '#2b2b33');
-    // helmet dome + brim + crest
-    P.push({ geo: new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), m: M(0, 0.745, 0, 0, 0, 0, 0.152, 0.16, 0.152), c: pal.helmet });
-    P.push({ geo: new THREE.CylinderGeometry(1, 1, 1, 12), m: M(0, 0.735, 0.005, 0, 0, 0, 0.163, 0.028, 0.163), c: pal.helmet });
-    P.push({ geo: BOX, m: M(0, 0.80, 0.10, 0, 0, 0, 0.13, 0.05, 0.06), c: pal.helmet });
-    // rifle
-    P.push({ geo: BOX, m: M(0.145, 0.475, 0.20, 0, 0, 0, 0.05, 0.05, 0.34), c: pal.gun });
-    P.push({ geo: BOX, m: M(0.145, 0.40, 0.13, 0, 0, 0, 0.045, 0.10, 0.07), c: pal.gun });
+    // headgear per faction
+    if (hat === 'helmet') {
+      P.push({ geo: new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), m: M(0, 0.745, 0, 0, 0, 0, 0.152, 0.16, 0.152), c: pal.helmet });
+      P.push({ geo: new THREE.CylinderGeometry(1, 1, 1, 12), m: M(0, 0.735, 0.005, 0, 0, 0, 0.163, 0.028, 0.163), c: pal.helmet });
+      P.push({ geo: BOX, m: M(0, 0.80, 0.10, 0, 0, 0, 0.13, 0.05, 0.06), c: pal.helmet });
+    } else if (hat === 'hood') {
+      P.push({ geo: new THREE.ConeGeometry(0.175, 0.26, 9), m: M(0, 0.84, -0.01, 0, 0, 0), c: pal.helmet });
+      P.push({ geo: new THREE.CylinderGeometry(0.155, 0.175, 0.09, 10), m: M(0, 0.70, 0, 0, 0, 0), c: pal.helmet });
+    } else if (hat === 'horned') {
+      P.push({ geo: new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), m: M(0, 0.745, 0, 0, 0, 0, 0.165, 0.165, 0.165), c: pal.helmet });
+      P.push({ geo: new THREE.ConeGeometry(0.05, 0.17, 6), m: M(-0.15, 0.90, 0, 0, 0, 0.55), c: '#e8e2d0' });
+      P.push({ geo: new THREE.ConeGeometry(0.05, 0.17, 6), m: M(0.15, 0.90, 0, 0, 0, -0.55), c: '#e8e2d0' });
+    } else {
+      P.push({ geo: new THREE.CylinderGeometry(0.145, 0.155, 0.10, 10), m: M(0, 0.79, 0, 0, 0, 0), c: pal.helmet });
+    }
+    // weapon per faction
+    if (weapon === 'rifle') {
+      P.push({ geo: BOX, m: M(0.145, 0.475, 0.20, 0, 0, 0, 0.05, 0.05, 0.34), c: pal.gun });
+      P.push({ geo: BOX, m: M(0.145, 0.40, 0.13, 0, 0, 0, 0.045, 0.10, 0.07), c: pal.gun });
+    } else if (weapon === 'club') {
+      P.push({ geo: new THREE.CylinderGeometry(0.032, 0.045, 0.34, 6), m: M(0.185, 0.40, 0.13, 0.5, 0, 0), c: '#6b4a2f' });
+      P.push({ geo: new THREE.SphereGeometry(1, 7, 5), m: M(0.235, 0.24, 0.26, 0, 0, 0, 0.085, 0.085, 0.085), c: '#8a6a45' });
+    } else if (weapon === 'bow') {
+      P.push({ geo: new THREE.TorusGeometry(0.16, 0.018, 5, 10, Math.PI * 1.15), m: M(0.20, 0.47, 0.14, 0, Math.PI / 2, 0.4), c: '#7a5a35' });
+    } else if (weapon === 'spear') {
+      P.push({ geo: new THREE.CylinderGeometry(0.02, 0.02, 0.95, 5), m: M(0.20, 0.50, 0.12, 0.12, 0, 0.06), c: '#8a6a45' });
+      P.push({ geo: new THREE.ConeGeometry(0.045, 0.13, 5), m: M(0.235, 0.98, 0.18, 0.12, 0, 0.06), c: '#d8d8e0' });
+    }
+    // shield
+    if (shield) {
+      P.push({ geo: new THREE.CylinderGeometry(0.17, 0.17, 0.045, 10), m: M(-0.23, 0.48, 0.16, Math.PI / 2, 0, 0), c: pal.helmet });
+      P.push({ geo: new THREE.SphereGeometry(1, 8, 6), m: M(-0.23, 0.48, 0.19, 0, 0, 0, 0.06, 0.06, 0.03), c: '#e8e2d0' });
+    }
     return mergeParts(P);
   }
+
+  const FACTIONS = {
+    brutes: {
+      pal: { pants: '#5a1f12', boot: '#2a0f08', shirt: '#c0392b', skin: '#b07a4a', helmet: '#7a2a18', gun: '#2c2b34' },
+      style: { bulk: 1.38, hat: 'horned', weapon: 'club' },
+      bossSkin: '#8e2b1c', bossScale: 1.25, label: 'الهمج'
+    },
+    archers: {
+      pal: { pants: '#2f4a1f', boot: '#16210e', shirt: '#4f7a3a', skin: '#c99a6a', helmet: '#26401a', gun: '#2c2b34' },
+      style: { hat: 'hood', weapon: 'bow' },
+      bossSkin: '#3f6b2a', bossScale: 1.0, label: 'الرماة'
+    },
+    knights: {
+      pal: { pants: '#3a3f4a', boot: '#1e2128', shirt: '#9aa3b0', skin: '#c99a6a', helmet: '#5b6472', gun: '#2c2b34' },
+      style: { hat: 'helmet', weapon: 'spear', shield: true, bulk: 1.12 },
+      bossSkin: '#7f8896', bossScale: 1.15, label: 'الفرسان'
+    },
+    swarm: {
+      pal: { pants: '#4a1f4a', boot: '#221026', shirt: '#8e44ad', skin: '#b98a5e', helmet: '#6c2f7a', gun: '#2c2b34' },
+      style: { bulk: 0.86, hat: 'cap', weapon: 'rifle' },
+      bossSkin: '#6c2f7a', bossScale: 0.88, label: 'الحشد'
+    }
+  };
 
   const PAL_PLAYER = {
     pants: '#2456c9', boot: '#1a2440', shirt: '#ffffff',
@@ -806,33 +896,59 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
   }
   function gateTexture(g) {
     const st = gateStyle(g);
-    return canvasTex(320, 160, (x, w, h) => {
+    const good = (g.k === 'mul' || g.k === 'add' || g.k === 'wpn');
+    return canvasTex(592, 168, (x, w, h) => {
       const grd = x.createLinearGradient(0, 0, 0, h);
-      grd.addColorStop(0, st.a); grd.addColorStop(1, st.b);
+      grd.addColorStop(0, st.a); grd.addColorStop(0.55, st.b); grd.addColorStop(1, st.a);
       x.fillStyle = grd;
-      roundRect(x, 6, 6, w - 12, h - 12, 18); x.fill();
-      x.lineWidth = 9; x.strokeStyle = st.edge;
-      roundRect(x, 9, 9, w - 18, h - 18, 16); x.stroke();
-      x.lineWidth = 4; x.strokeStyle = 'rgba(0,0,0,.25)';
-      roundRect(x, 17, 17, w - 34, h - 34, 12); x.stroke();
+      roundRect(x, 3, 3, w - 6, h - 6, 10); x.fill();
+      x.globalAlpha = 0.10;
+      for (let i = 0; i < w; i += 6) { x.fillStyle = i % 12 ? '#ffffff' : '#000000'; x.fillRect(i, 0, 3, h); }
+      x.globalAlpha = 1;
+      x.lineWidth = 16; x.strokeStyle = st.edge;
+      roundRect(x, 11, 11, w - 22, h - 22, 8); x.stroke();
+      x.lineWidth = 6; x.strokeStyle = 'rgba(4,10,24,.45)';
+      roundRect(x, 22, 22, w - 44, h - 44, 6); x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.28)';
+      for (let i = 0; i < 2; i++) {
+        const y0 = 40 + i * 46;
+        const cx0 = w - 46;
+        x.beginPath();
+        if (good) { x.moveTo(cx0 - 20, y0 + 22); x.lineTo(cx0 + 8, y0); x.lineTo(cx0 + 8, y0 + 44); }
+        else { x.moveTo(cx0 - 20, y0); x.lineTo(cx0 + 8, y0 + 22); x.lineTo(cx0 - 20, y0 + 44); }
+        x.closePath(); x.fill();
+      }
       x.textAlign = 'center'; x.textBaseline = 'middle';
       const label = gateLabel(g);
-      let fs = 104;
-      if (label.length >= 4) fs = 84;
+      let fs = 112;
+      if (label.length >= 4) fs = 92;
       x.font = '900 ' + fs + 'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
-      x.lineWidth = 14; x.strokeStyle = 'rgba(6,14,32,.85)';
-      x.strokeText(label, w / 2, h / 2 + 4);
+      x.lineWidth = 18; x.strokeStyle = 'rgba(6,14,32,.9)';
+      x.strokeText(label, w * 0.44, h / 2 + 4);
       x.fillStyle = '#ffffff';
-      x.fillText(label, w / 2, h / 2 + 4);
+      x.fillText(label, w * 0.44, h / 2 + 4);
       if (g.k === 'wpn') {
-        x.font = '900 26px system-ui,sans-serif';
+        x.font = '900 24px system-ui,sans-serif';
         x.lineWidth = 8; x.strokeStyle = 'rgba(6,14,32,.85)';
-        x.strokeText('DMG', w / 2, h - 32);
+        x.strokeText('DMG', w * 0.44, h - 26);
         x.fillStyle = '#ffe9a8';
-        x.fillText('DMG', w / 2, h - 32);
+        x.fillText('DMG', w * 0.44, h - 26);
       }
     });
   }
+  function bannerGeo(w, h, segs) {
+    const g = new THREE.PlaneGeometry(w, h, segs || 12, 3);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i);
+      const u = x / w + 0.5;
+      const v = y / h + 0.5;
+      pos.setZ(i, Math.sin(u * Math.PI) * 0.17 + Math.sin(v * 2.4) * 0.03);
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+
   function roundRect(x, a, b, w, h, r) {
     x.beginPath();
     x.moveTo(a + r, b);
@@ -903,6 +1019,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     }
     E.objects.length = 0;
     E.gates.length = 0;
+    E.gateBanners = [];
     E.saws.length = 0;
     for (const c of [E.playerCrowd, E.enemyCrowd]) {
       if (!c) continue;
@@ -910,6 +1027,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       if (c.shadow) { E.scene.remove(c.shadow); c.shadow.geometry.dispose(); c.shadow.material.dispose(); }
     }
     E.playerCrowd = null; E.enemyCrowd = null; E.boss = null;
+    if (E.squads) { E.scene.remove(E.squads.mesh); E.squads.mesh.geometry.dispose(); E.squads.mesh.material.dispose(); E.squads = null; }
     if (E.proj) { E.scene.remove(E.proj.mesh); E.proj = null; }
     if (E.parts) { E.scene.remove(E.parts.mesh); E.parts = null; }
     for (const s of E.sprites || []) { E.scene.remove(s); }
@@ -1115,7 +1233,8 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
 
   /* ---------------- boss ---------------- */
   function buildBoss(lvl) {
-    const skin = ['#c0392b', '#a93226', '#8e44ad', '#d35400', '#7b241c'][lvl.n % 5];
+    const fac = FACTIONS[lvl.faction] || FACTIONS.brutes;
+    const skin = fac.bossSkin;
     const dark = '#2b1b1b';
     const P = [];
     const box = (w, h, d, x, y, z, col) => P.push({ geo: BOX, m: M(x, y, z, 0, 0, 0, w, h, d), c: col });
@@ -1163,13 +1282,172 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
     const g = new THREE.Group();
     g.add(mesh);
-    const s = lvl.bossScale;
+    const s = lvl.bossScale * (fac.bossScale || 1);
     mesh.scale.set(s, s, s);
     const z = lvl.fightZ - CFG.FIGHT_GAP - 4.6;
     g.position.set(pathX(lvl, z), 0, z);
     add(g);
     E.boss = { group: g, mesh: mesh, base: g.position.y, scale: s, dead: false };
     E.bossMesh = mesh;
+  }
+
+  /* ---------------- scenery per theme ---------------- */
+  function buildProps(lvl) {
+    const th = lvl.theme, W = lvl.width;
+    const solid = [], glow = [];
+    let seed = lvl.n * 7919 + 13;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+    const zEnd = -(lvl.length + 12);
+    const rock = (x, z, s, col) => solid.push({ geo: new THREE.ConeGeometry(s, s * 1.5, 5), m: M(x, s * 0.75 - 1.9, z, rnd(), rnd() * 3, 0, 1, 1, 1), c: col });
+    const mound = (x, z, s, col, sy) => solid.push({ geo: SPH, m: M(x, -1.9, z, 0, 0, 0, s, s * (sy || 0.45), s), c: col });
+    const tree = (x, z, h, trunk, leaf) => {
+      solid.push({ geo: new THREE.CylinderGeometry(0.16, 0.22, h, 6), m: M(x, h / 2 - 1.9, z, 0, 0, 0), c: trunk });
+      solid.push({ geo: SPH, m: M(x, h - 1.9, z, 0, 0, 0, h * 0.42, h * 0.36, h * 0.42), c: leaf });
+      solid.push({ geo: SPH, m: M(x + h * 0.22, h * 0.78 - 1.9, z + 0.3, 0, 0, 0, h * 0.26, h * 0.24, h * 0.26), c: leaf });
+    };
+    const pine = (x, z, h) => {
+      solid.push({ geo: new THREE.ConeGeometry(h * 0.34, h * 0.55, 7), m: M(x, h * 0.28 - 1.9, z, 0, 0, 0), c: '#2f5a44' });
+      solid.push({ geo: new THREE.ConeGeometry(h * 0.26, h * 0.45, 7), m: M(x, h * 0.62 - 1.9, z, 0, 0, 0), c: '#376a4f' });
+      solid.push({ geo: new THREE.ConeGeometry(h * 0.17, h * 0.35, 7), m: M(x, h * 0.9 - 1.9, z, 0, 0, 0), c: '#3f7a5a' });
+    };
+    for (let z = 10; z >= zEnd; z -= 11) {
+      for (const sgn of [-1, 1]) {
+        if (rnd() < 0.18) continue;
+        const cx = pathX(lvl, z);
+        const off = W / 2 + 3.2 + rnd() * 9;
+        const x = cx + sgn * off;
+        const k = rnd();
+        if (th.id === 'sea') {
+          if (k < 0.5) rock(x, z, 1.4 + rnd() * 2.4, '#4a5b6b');
+          else { solid.push({ geo: SPH, m: M(x, -1.4, z, 0, 0, 0, 0.35, 0.35, 0.35), c: '#e0632f' }); glow.push({ geo: SPH, m: M(x, -1.2, z, 0, 0, 0, 0.16, 0.16, 0.16), c: '#ffd08a' }); }
+        } else if (th.id === 'desert') {
+          if (k < 0.55) mound(x, z, 2.5 + rnd() * 4, '#dcb87a', 0.4);
+          else if (k < 0.8) { solid.push({ geo: new THREE.CylinderGeometry(0.22, 0.26, 2.2, 6), m: M(x, -0.8, z, 0, 0, 0), c: '#4e7a3a' }); solid.push({ geo: new THREE.CylinderGeometry(0.13, 0.13, 0.7, 5), m: M(x + 0.3, -0.5, z, 0, 0, 0.9), c: '#4e7a3a' }); }
+          else rock(x, z, 1.2 + rnd() * 1.6, '#b08a5c');
+        } else if (th.id === 'jungle') {
+          if (k < 0.6) tree(x, z, 3.2 + rnd() * 2.6, '#6b4a2f', '#3f8a45');
+          else solid.push({ geo: SPH, m: M(x, -1.6, z, 0, 0, 0, 1.1 + rnd(), 0.7, 1.1 + rnd()), c: '#4f9a52' });
+        } else if (th.id === 'snow') {
+          if (k < 0.6) pine(x, z, 3 + rnd() * 2.5);
+          else mound(x, z, 2 + rnd() * 3, '#f2f8ff', 0.35);
+        } else if (th.id === 'night') {
+          if (k < 0.45) {
+            const h = 6 + rnd() * 12, bw = 2 + rnd() * 2;
+            solid.push({ geo: BOX, m: M(x, h / 2 - 1.9, z, 0, 0, 0, bw, h, bw), c: '#1b2542' });
+            for (let wy = 0; wy < 5; wy++) for (let wx = 0; wx < 2; wx++) {
+              if (rnd() < 0.45) continue;
+              glow.push({ geo: BOX, m: M(x - bw * 0.22 + wx * bw * 0.44, 1 + wy * h / 6 - 1.2, z + bw * 0.51, 0, 0, 0, 0.34, 0.34, 0.06), c: '#ffe08a' });
+            }
+          } else { solid.push({ geo: new THREE.CylinderGeometry(0.07, 0.09, 2.4, 6), m: M(x, -0.7, z, 0, 0, 0), c: '#2a3555' }); glow.push({ geo: SPH, m: M(x, 0.6, z, 0, 0, 0, 0.24, 0.24, 0.24), c: '#7fe9ff' }); }
+        } else {
+          if (k < 0.55) rock(x, z, 1.6 + rnd() * 2.6, '#2b2026');
+          else glow.push({ geo: new THREE.ConeGeometry(0.5, 1.6, 5), m: M(x, -1.4, z, 0, 0, 0), c: '#ff7a2b' });
+        }
+      }
+    }
+    if (solid.length) add(new THREE.Mesh(mergeParts(solid), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 6, specular: 0x222222 })));
+    if (glow.length) add(new THREE.Mesh(mergeParts(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  }
+
+  /* ---------------- hazards, pickups, dash pads ---------------- */
+  function buildHazards(lvl) {
+    E.spikes = []; E.pickups = []; E.dashPads = [];
+    const W = lvl.width;
+    if (lvl.spikes) {
+      const rows = lvl.rows;
+      for (let i = 1; i < rows.length - 1; i += 2) {
+        const z = rows[i].z + lvl.rowGap * 0.45;
+        const halfW = W * 0.19;
+        const x = pathX(lvl, z) + (i % 4 === 1 ? -W * 0.22 : W * 0.22);
+        const parts = [];
+        for (let k = -3; k <= 3; k++) parts.push({ geo: new THREE.ConeGeometry(0.17, 0.62, 5), m: M(x + k * 0.34, 0.31, z, 0, 0, 0), c: '#c9ccd6' });
+        parts.push({ geo: BOX, m: M(x, 0.03, z, 0, 0, 0, halfW * 2 + 0.5, 0.08, 1.1), c: '#3a3f4a' });
+        add(new THREE.Mesh(mergeParts(parts), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 40, specular: 0x999999 })));
+        E.spikes.push({ z: z, x: x, halfW: halfW });
+      }
+    }
+    if (lvl.pickups) {
+      const kinds = ['heal', 'shield', 'coin'];
+      const rows = lvl.rows;
+      for (let i = 2; i < rows.length; i += 3) {
+        const kind = kinds[(i + lvl.n) % 3];
+        const z = rows[i].z + lvl.rowGap * 0.5;
+        const x = pathX(lvl, z);
+        const col = kind === 'heal' ? '#3ddc84' : kind === 'shield' ? '#4dc4ff' : '#ffd24a';
+        const g = new THREE.Group();
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), new THREE.MeshPhongMaterial({ color: col, emissive: new THREE.Color(col), emissiveIntensity: 0.35, shininess: 60 }));
+        core.position.y = 1.0;
+        g.add(core);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 6, 18), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55 }));
+        ring.position.y = 1.0;
+        ring.rotation.x = Math.PI / 2;
+        g.add(ring);
+        g.position.set(x, 0, z);
+        add(g);
+        E.pickups.push({ z: z, x: x, kind: kind, group: g, core: core, ring: ring, taken: false });
+      }
+    }
+    if (lvl.dash) {
+      const rows = lvl.rows;
+      for (let i = 3; i < rows.length; i += 4) {
+        const z = rows[i].z + lvl.rowGap * 0.5;
+        const x = pathX(lvl, z);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.5, 2.2), new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.5 }));
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(x, 0.05, z);
+        add(m);
+        E.dashPads.push({ z: z, mesh: m });
+      }
+    }
+  }
+
+  /* ---------------- mid-run enemy squads ---------------- */
+  function buildSquads(lvl) {
+    const list = lvl.squads || [];
+    if (!list.length) { E.squads = null; return; }
+    const cap = 260;
+    const fac = FACTIONS[lvl.faction] || FACTIONS.brutes;
+    const geo = soldierGeo(fac.pal, fac.style);
+    const mat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 22, specular: 0x666666 });
+    const mesh = new THREE.InstancedMesh(geo, mat, cap);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    E.scene.add(mesh);
+    const d = new THREE.Object3D();
+    const units = [];
+    const sp = 0.3;
+    let idx = 0;
+    for (let si = 0; si < list.length; si++) {
+      const sq = list[si];
+      const n = Math.min(52, Math.max(3, Math.round(Math.sqrt(sq.count) * 1.7)));
+      const cx = pathX(lvl, sq.z);
+      sq.instFrom = idx;
+      sq.instCount = 0;
+      sq.rendered = n;
+      for (let i = 0; i < n && idx < cap; i++) {
+        const a = i * 2.39996323;
+        const r = sp * Math.sqrt(i + 0.6);
+        const x = cx + Math.cos(a) * r;
+        const z = sq.z + Math.sin(a) * r * 0.85;
+        units.push({ x: x, y: 0, z: z, ph: Math.random() * 6.28, s: 0.92 + Math.random() * 0.2, sq: si });
+        idx++;
+        sq.instCount++;
+      }
+    }
+    E.squads = { mesh: mesh, units: units, dummy: d, list: list };
+    E.squads.update = function (t, defeated) {
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        const k = defeated[u.sq] ? 0 : 1;
+        d.position.set(u.x, 0.02 + Math.abs(Math.sin(t * 2 + u.ph)) * 0.03, u.z);
+        d.rotation.set(0, Math.PI, 0);
+        d.scale.set(u.s * k, u.s * k, u.s * k);
+        d.updateMatrix();
+        mesh.setMatrixAt(i, d.matrix);
+      }
+      mesh.count = units.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    };
   }
 
   /* ---------------- projectiles & particles ---------------- */
@@ -1335,7 +1613,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     const th = lvl.theme;
 
     /* lights */
-    const hemi = new THREE.HemisphereLight(new THREE.Color(th.skyTop), new THREE.Color(th.deck2), th.ambient);
+    const hemi = new THREE.HemisphereLight(new THREE.Color(th.skyTop), new THREE.Color(th.deck2), Math.min(0.95, th.ambient + 0.18));
     add(hemi);
     const dir = new THREE.DirectionalLight(0xffffff, th.light * 1.5);
     dir.position.set(26, 40, 18);
@@ -1378,10 +1656,15 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     buildGates(lvl);
     buildSaws(lvl);
     buildBoss(lvl);
+    buildSquads(lvl);
+    buildProps(lvl);
+    buildHazards(lvl);
 
     E.shadowTex = shadowTexture();
+    const fac = FACTIONS[lvl.faction] || FACTIONS.brutes;
+    E.fac = fac;
     E.playerCrowd = new Crowd(E.scene, soldierGeo(PAL_PLAYER), CFG.CROWD_CAP, { maxRadius: Math.min(5.0, lvl.width * 0.42) });
-    E.enemyCrowd = new Crowd(E.scene, soldierGeo(PAL_ENEMY), CFG.CROWD_CAP, { enemy: true, enemyStyle: lvl.enemyStyle, maxRadius: Math.min(5.4, lvl.width * 0.44) });
+    E.enemyCrowd = new Crowd(E.scene, soldierGeo(fac.pal, fac.style), CFG.CROWD_CAP, { enemy: true, enemyStyle: lvl.enemyStyle, maxRadius: Math.min(5.4, lvl.width * 0.44) });
 
     initProjectiles();
     initParticles();
@@ -1472,6 +1755,21 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       E.enemyShadow.position.set(pathX(lvl, ez), 0.03, ez + 0.25);
       E.enemyShadow.scale.set(sz, sz * 1.15, 1);
     }
+    if (E.squads) E.squads.update(E.t, state.squadsDefeated || {});
+    if (E.pickups) {
+      for (let i = 0; i < E.pickups.length; i++) {
+        const p = E.pickups[i];
+        if (p.taken) continue;
+        p.core.rotation.y = E.t * 2.2;
+        p.core.rotation.x = Math.sin(E.t * 1.5 + i) * 0.3;
+        p.core.position.y = 1.0 + Math.sin(E.t * 2.4 + i) * 0.12;
+        p.ring.rotation.z = E.t * 1.6;
+        p.ring.scale.setScalar(1 + Math.sin(E.t * 3 + i) * 0.08);
+      }
+    }
+    if (E.dashPads) {
+      for (let i = 0; i < E.dashPads.length; i++) E.dashPads[i].mesh.material.opacity = 0.35 + Math.sin(E.t * 4 + i) * 0.18;
+    }
     // saws
     for (const s of E.saws) {
       const ph = s.cfg.phase + E.t * s.cfg.speed;
@@ -1480,11 +1778,18 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       s.mesh.rotation.z += dt * 8;
       s.mesh.position.y = 0.85 + Math.sin(E.t * 3 + s.cfg.phase) * 0.08;
     }
-    // gates subtle pulse
+    // gates subtle pulse + fabric billow
     for (const g of E.gates) {
       if (g.passed) continue;
-      g.group.position.y = Math.sin(E.t * 2 + g.z * 0.2) * 0.04;
+      g.group.position.y = Math.sin(E.t * 2 + g.z * 0.2) * 0.03;
       g.glow.material.opacity = 0.12 + Math.sin(E.t * 3 + g.z) * 0.05;
+    }
+    if (E.gateBanners) {
+      for (let i = 0; i < E.gateBanners.length; i++) {
+        const b = E.gateBanners[i];
+        b.mesh.rotation.z = Math.sin(E.t * 1.7 + b.ph) * 0.012;
+        b.mesh.position.y = b.base + Math.sin(E.t * 2.3 + b.ph) * 0.012;
+      }
     }
 
     updateProjectiles(dt);
@@ -1721,6 +2026,16 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     S.sawCooldown = 0;
     S.results = null;
     S.autoLane = null;
+    S.squadsDefeated = {};
+    S.skirmish = null;
+    S.squadTouched = {};
+    S.shield = false;
+    S.combo = 0;
+    S.dashT = 0;
+    S.runCoins = 0;
+    S.cleanRun = true;
+    S.spikeDone = {};
+    S.pickDone = {};
 
     // reset gate + saw state
     for (const g of Engine.gates) { g.passed = false; g.group.visible = true; }
@@ -1776,6 +2091,12 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       col = good ? '#b6ff8a' : '#ff8f8f';
       Sfx.gate(good);
     }
+    if (cfg.k !== 'wpn') {
+      const good = after >= before;
+      S.combo = good ? S.combo + 1 : 0;
+      if (!good) S.cleanRun = false;
+      updateCombo();
+    }
     const wp = Engine.gateWorld(g);
     Engine.floatText(txt, wp, col);
     Engine.burst(wp.x, 1.4, wp.z, col, goodBurst(txt));
@@ -1783,6 +2104,87 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     setCrowdNum(S.crowd);
   }
   function goodBurst(txt) { return txt.length > 3 ? 14 : 8; }
+
+  /* ---------------- combo + pickups + spikes ---------------- */
+  function updateCombo() {
+    const el = $('comboBadge');
+    if (S.combo >= 2) {
+      $('comboNum').textContent = S.combo;
+      el.classList.remove('hidden');
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    } else el.classList.add('hidden');
+  }
+
+  function checkSpikes() {
+    const list = Engine.spikes || [];
+    for (let i = 0; i < list.length; i++) {
+      const sp = list[i];
+      if (S.spikeDone[i]) continue;
+      if (S.prevZ > sp.z + 0.6 && S.z <= sp.z + 0.6) {
+        S.spikeDone[i] = true;
+        if (Math.abs(S.worldX - sp.x) > sp.halfW + 0.3) continue;
+        if (S.shield) {
+          S.shield = false;
+          $('shieldBadge').classList.add('hidden');
+          toast('الدرع امتص الضربة', 800);
+          Sfx.tone(700, 0.18, 'triangle', 0.14, 300);
+          continue;
+        }
+        S.crowd = Math.max(1, Math.round(S.crowd * 0.72));
+        S.crowdShown = S.crowd;
+        S.cleanRun = false;
+        setCrowdNum(S.crowd);
+        Engine.burst(S.worldX, 0.6, sp.z, '#ff5a3c', 14);
+        Engine.shake(0.6);
+        Sfx.noise(0.22, 0.15);
+        toast('-28%', 700);
+      }
+    }
+  }
+
+  function checkPickups() {
+    const list = Engine.pickups || [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p.taken || S.pickDone[i]) continue;
+      if (S.prevZ > p.z && S.z <= p.z) {
+        S.pickDone[i] = true;
+        if (Math.abs(S.worldX - p.x) > 1.6) continue;
+        p.taken = true;
+        p.group.visible = false;
+        if (p.kind === 'heal') {
+          const gain = Math.max(5, Math.round(S.crowd * 0.15));
+          S.crowd += gain;
+          toast('+' + gain + ' تعزيزات', 800);
+          Sfx.tone(520, 0.14, 'triangle', 0.16, 900);
+        } else if (p.kind === 'shield') {
+          S.shield = true;
+          $('shieldBadge').classList.remove('hidden');
+          toast('درع', 700);
+          Sfx.tone(420, 0.2, 'sine', 0.16, 880);
+        } else {
+          S.runCoins += 30;
+          toast('+30 عملة', 700);
+          Sfx.coin();
+        }
+        setCrowdNum(S.crowd);
+      }
+    }
+  }
+
+  function checkDash() {
+    const list = Engine.dashPads || [];
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i];
+      if (S.spikeDone['d' + i]) continue;
+      if (S.prevZ > d.z && S.z <= d.z) {
+        S.spikeDone['d' + i] = true;
+        S.dashT = 1.3;
+        toast('سرعة!', 600);
+        Sfx.tone(300, 0.2, 'square', 0.12, 700);
+      }
+    }
+  }
 
   /* ---------------- hazards ---------------- */
   function checkSaws(dt) {
@@ -1800,6 +2202,72 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
         toast('!خسرت ناس', 700);
         S.sawCooldown = 0.8;
       }
+    }
+  }
+
+  /* ---------------- mid-run skirmishes ---------------- */
+  function checkSquads() {
+    const list = S.lvl.squads || [];
+    for (let i = 0; i < list.length; i++) {
+      const sq = list[i];
+      if (S.squadTouched[i]) continue;
+      if (S.prevZ > sq.z + 1.6 && S.z <= sq.z + 1.6) {
+        S.squadTouched[i] = true;
+        startSkirmish(i, sq);
+        return;
+      }
+    }
+  }
+
+  function startSkirmish(i, sq) {
+    const power = S.crowd * (1 + S.weapon * 0.25);
+    const win = power > sq.count;
+    S.mode = 'skirmish';
+    S.skirmish = { i: i, sq: sq, t: 0, dur: 1.1 + Math.min(0.7, sq.count / 900), win: win, from: S.crowd, to: 0, gain: 0, lost: 0, shot: 0 };
+    if (win) {
+      const recruits = Math.max(1, Math.round(sq.count * 0.35));
+      const losses = Math.round(S.crowd * (sq.count / (sq.count + power)) * 0.55);
+      S.skirmish.to = Math.max(1, S.crowd - losses + recruits);
+      S.skirmish.gain = recruits;
+      S.skirmish.lost = losses;
+    } else {
+      S.skirmish.to = Math.max(1, Math.round(S.crowd * 0.4));
+      S.skirmish.lost = S.crowd - S.skirmish.to;
+    }
+    Sfx.tone(240, 0.18, 'sawtooth', 0.1, 120);
+    toast(win ? 'اشتباك!' : '!كمين', 700);
+  }
+
+  function updateSkirmish(dt) {
+    const k = S.skirmish;
+    k.t += dt;
+    const p = clamp(k.t / k.dur, 0, 1);
+    S.crowdShown = lerp(k.from, k.to, easeOut(p));
+    setCrowdNum(S.crowdShown);
+    k.shot -= dt;
+    if (k.shot <= 0) {
+      k.shot = 0.05;
+      const sz = k.sq.z;
+      const ex = pathX(S.lvl, sz) + (Math.random() - 0.5) * 3;
+      Engine.spawnProjectile({ x: S.worldX + (Math.random() - 0.5) * 3, y: 0.9, z: S.z }, { x: ex, y: 0.8, z: sz });
+      if (Math.random() < 0.7) Engine.spawnProjectile({ x: ex, y: 0.9, z: sz }, { x: S.worldX, y: 0.9, z: S.z });
+      if (Math.random() < 0.4) Sfx.shoot();
+    }
+    if (p >= 1) {
+      S.crowd = k.to;
+      S.crowdShown = k.to;
+      setCrowdNum(k.to);
+      if (k.win) {
+        S.squadsDefeated[k.i] = true;
+        Engine.burst(pathX(S.lvl, k.sq.z), 1, k.sq.z, '#ff6a4a', 18);
+        Engine.shake(0.35);
+        if (k.gain) toast('+' + k.gain + ' انضموا ليك', 900);
+      } else {
+        Engine.shake(0.6);
+        toast('-' + k.lost, 900);
+      }
+      S.mode = 'run';
+      S.skirmish = null;
     }
   }
 
@@ -1878,7 +2346,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
     if (win) {
       const ratio = survivors / Math.max(1, lvl.best);
       stars = ratio >= 0.5 ? 3 : ratio >= 0.26 ? 2 : 1;
-      coins = 30 + lvl.n * 6 + Math.min(survivors, 400);
+      coins = 30 + lvl.n * 6 + Math.min(survivors, 400) + S.runCoins + (S.cleanRun ? 50 : 0);
       Save.data.coins += coins;
       if ((Save.data.stars[lvl.n] | 0) < stars) Save.data.stars[lvl.n] = stars;
       if (Save.data.unlocked < Math.min(CFG.TOTAL, lvl.n + 1)) Save.data.unlocked = Math.min(CFG.TOTAL, lvl.n + 1);
@@ -1967,7 +2435,8 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
           S.phaseT += dt;
           if (S.phaseT > 0.9) S.phase = 'run';
         }
-        const spd = S.lvl.speed;
+        const spd = S.lvl.speed * (S.dashT > 0 ? 1.85 : 1);
+        if (S.dashT > 0) S.dashT -= dt;
         S.prevZ = S.z;
         S.z -= spd * dt;
 
@@ -1977,10 +2446,16 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
 
         checkGates();
         checkSaws(dt);
+        checkSpikes();
+        checkPickups();
+        checkDash();
+        checkSquads();
 
         if (S.z <= S.lvl.fightZ) startFight();
       } else if (S.mode === 'fight') {
         updateFight(dt);
+      } else if (S.mode === 'skirmish') {
+        updateSkirmish(dt);
       }
       S.crowdShown += (S.crowd - S.crowdShown) * Math.min(1, dt * 6);
       if (S.mode === 'run') setCrowdNum(S.crowdShown);
@@ -2004,6 +2479,7 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block}
       enemyShown: S.enemyShown,
       bossShown: S.bossShown,
       bossMax: S.bossMax,
+      squadsDefeated: S.squadsDefeated,
       facing: 0
     });
   }
